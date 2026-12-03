@@ -1,0 +1,23 @@
+climate_data_dbt:
+  outputs:
+    dev:
+      type: postgres
+      host: localhost
+      port: 5432
+      dbname: postgres_almaty_eco
+      user: postgres
+      password: "{{ env_var('DBT_POSTGRES_PASSWORD') }}"
+      schema: dbt_dev
+      threads: 4
+
+    bigquery:
+      type: bigquery
+      method: oauth
+      project: "{{ env_var('BIGQUERY_PROJECT_ID') }}"
+      dataset: analytics
+      location: EU
+      threads: 4
+      job_execution_timeout_seconds: 300
+      job_retries: 1
+
+  target: dev

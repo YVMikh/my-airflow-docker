@@ -8,5 +8,8 @@ exclude_rules = ST06
 apply_dbt_builtins = True
 load_macros_from_path = macros
 
+[sqlfluff:templater:jinja:context]
+target = {"type": "postgres"}
+
 [sqlfluff:rules:capitalisation.keywords]
 capitalisation_policy = lower

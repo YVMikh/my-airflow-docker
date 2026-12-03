@@ -1,0 +1,18 @@
+[
+  {"name": "weather_time", "type": "TIMESTAMP", "mode": "REQUIRED"},
+  {"name": "model", "type": "STRING", "mode": "REQUIRED"},
+  {"name": "temperature_c", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "humidity_percent", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "wind_speed_ms", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "wind_direction_deg", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "precipitation_mm", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "snowfall_cm", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "surface_pressure_hpa", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "cloud_cover_percent", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "shortwave_radiation_wm2", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "grid_lat", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "grid_lon", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "grid_elevation_m", "type": "FLOAT64", "mode": "NULLABLE"},
+  {"name": "load_run_id", "type": "STRING", "mode": "NULLABLE"},
+  {"name": "loaded_at", "type": "TIMESTAMP", "mode": "NULLABLE"}
+]

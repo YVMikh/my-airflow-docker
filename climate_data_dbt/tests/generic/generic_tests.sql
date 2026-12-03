@@ -15,11 +15,18 @@ where {{ column_name }} < {{ min_value }}
 {% endtest %}
 
 
-{# Timestamps (UTC, without time zone) must not lie in the future; tolerance in hours #}
+{# UTC timestamps must not lie in the future; tolerance in hours #}
 {% test not_in_future(model, column_name, tolerance_hours=1) %}
 select *
 from {{ model }}
+{% if target.type == 'bigquery' %}
+where {{ column_name }} > timestamp_add(
+    current_timestamp(),
+    interval {{ tolerance_hours }} hour
+)
+{% else %}
 where {{ column_name }} > (now() at time zone 'utc') + interval '{{ tolerance_hours }} hour'
+{% endif %}
 {% endtest %}
 
 

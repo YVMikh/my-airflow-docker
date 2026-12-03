@@ -170,6 +170,19 @@ datasets/
 **/dbt_packages/
 **/dbt_modules/
 
+# BigQuery local development
+.venv-bigquery/
+.venv-lint/
+/exports/
+
+# Google Cloud credentials
+credentials/
+application_default_credentials.json
+service-account*.json
+
+# Local dbt profiles
+profiles.yml
+
 # Резервные копии
 *.dump
 

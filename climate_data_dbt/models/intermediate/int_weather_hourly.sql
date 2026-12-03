@@ -1,6 +1,8 @@
-{{ config(
-    indexes=[{'columns': ['measured_at'], 'unique': True}]
-) }}
+{% if target.type == 'postgres' %}
+    {{ config(
+        indexes=[{'columns': ['measured_at'], 'unique': True}]
+    ) }}
+{% endif %}
 
 {#
     One row per hour (UTC, start of the hour) of weather for Almaty.
@@ -42,14 +44,20 @@ model_aligned as (
         m.grid_elevation_m
     from model_hours as m
     left join model_hours as f
-        on f.measured_at = m.measured_at + interval '{{ flux_offset }} hour'
+        on f.measured_at = {{ weather_timestamp_add('m.measured_at', flux_offset, 'hour') }}
 ),
 
 wind as (
     select
         *,
-        case when wind_direction_deg is not null then -wind_speed_ms * sin(radians(wind_direction_deg)) end as wind_u_ms,
-        case when wind_direction_deg is not null then -wind_speed_ms * cos(radians(wind_direction_deg)) end as wind_v_ms,
+        case
+            when wind_direction_deg is not null
+                then -wind_speed_ms * sin({{ weather_radians('wind_direction_deg') }})
+        end as wind_u_ms,
+        case
+            when wind_direction_deg is not null
+                then -wind_speed_ms * cos({{ weather_radians('wind_direction_deg') }})
+        end as wind_v_ms,
         (wind_speed_ms < {{ calm_threshold }}) as is_calm_wind
     from model_aligned
 ),
@@ -58,7 +66,9 @@ obs_bucketed as (
     select
         *,
         -- nearest hour: a report at hh:29 belongs to hh:00, a report at hh:30 to the next hour
-        date_trunc('hour', observed_at + interval '30 minutes') as bucket_hour
+        {{ weather_hour_trunc(
+            weather_timestamp_add('observed_at', 30, 'minute')
+        ) }} as bucket_hour
     from {{ ref('stg_weather_metar') }}
     where station = 'UAAA'
 ),
@@ -69,7 +79,10 @@ obs_ranked as (
         row_number() over (
             partition by bucket_hour
             -- a report without invalid values is preferred, then the nearest one
-            order by has_invalid_value, abs(extract(epoch from (observed_at - bucket_hour))), observed_at
+            order by
+                has_invalid_value,
+                abs({{ weather_seconds_between('observed_at', 'bucket_hour') }}),
+                observed_at
         ) as rn
     from obs_bucketed
 ),
@@ -78,15 +91,25 @@ obs as (
     select
         bucket_hour as measured_at,
         observed_at as obs_observed_at,
-        cast(round(extract(epoch from (observed_at - bucket_hour)) / 60) as integer) as obs_minutes_from_hour,
+        cast(
+            round(
+                {{ weather_seconds_between('observed_at', 'bucket_hour') }} / 60
+            ) as integer
+        ) as obs_minutes_from_hour,
         temperature_c as obs_temperature_c,
         dewpoint_c as obs_dewpoint_c,
         relative_humidity_percent as obs_relative_humidity_percent,
         wind_speed_ms as obs_wind_speed_ms,
         wind_direction_deg as obs_wind_direction_deg,
         wind_gust_ms as obs_wind_gust_ms,
-        case when wind_direction_deg is not null then -wind_speed_ms * sin(radians(wind_direction_deg)) end as obs_wind_u_ms,
-        case when wind_direction_deg is not null then -wind_speed_ms * cos(radians(wind_direction_deg)) end as obs_wind_v_ms,
+        case
+            when wind_direction_deg is not null
+                then -wind_speed_ms * sin({{ weather_radians('wind_direction_deg') }})
+        end as obs_wind_u_ms,
+        case
+            when wind_direction_deg is not null
+                then -wind_speed_ms * cos({{ weather_radians('wind_direction_deg') }})
+        end as obs_wind_v_ms,
         pressure_qnh_hpa as obs_pressure_qnh_hpa,
         visibility_km as obs_visibility_km,
         sky_cover_1 as obs_sky_cover_1,
@@ -105,8 +128,8 @@ select
     w.humidity_percent,
     w.wind_speed_ms,
     w.wind_direction_deg,
-    cast(w.wind_u_ms as numeric(6, 2)) as wind_u_ms,
-    cast(w.wind_v_ms as numeric(6, 2)) as wind_v_ms,
+    {{ weather_numeric('w.wind_u_ms', 6, 2) }} as wind_u_ms,
+    {{ weather_numeric('w.wind_v_ms', 6, 2) }} as wind_v_ms,
     w.is_calm_wind,
     w.surface_pressure_hpa,
     w.cloud_cover_percent,
@@ -122,8 +145,8 @@ select
     o.obs_wind_speed_ms,
     o.obs_wind_direction_deg,
     o.obs_wind_gust_ms,
-    cast(o.obs_wind_u_ms as numeric(6, 2)) as obs_wind_u_ms,
-    cast(o.obs_wind_v_ms as numeric(6, 2)) as obs_wind_v_ms,
+    {{ weather_numeric('o.obs_wind_u_ms', 6, 2) }} as obs_wind_u_ms,
+    {{ weather_numeric('o.obs_wind_v_ms', 6, 2) }} as obs_wind_v_ms,
     o.obs_pressure_qnh_hpa,
     o.obs_visibility_km,
     o.obs_sky_cover_1,

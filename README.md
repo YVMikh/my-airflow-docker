@@ -6,9 +6,13 @@
 
 This Data Engineering project collects, consolidates, and transforms air quality and weather data for Almaty, Kazakhstan, from publicly available sources.
 
-The project implements an automated, multi-layer ELT pipeline. Airflow loads raw observations from external sources into PostgreSQL, and dbt Core transforms them into analytical datasets. Load monitoring and data quality checks are written to a dedicated `monitoring` schema. The whole stack runs locally in Docker Compose.
+The project implements an automated, multi-layer ELT pipeline. Airflow loads raw observations from external sources into PostgreSQL, and dbt Core transforms them into analytical datasets. Load monitoring and data quality checks are written to a dedicated `monitoring` schema. The local infrastructure runs in Docker Compose, while dbt is executed in a separate Python environment.
 
-**Project status:** Active development. Ingestion, monitoring, staging, intermediate models, dbt tests, and automated CI checks are implemented. The marts layer and BI dashboards are planned.
+The project also includes a Google BigQuery implementation of the weather transformation layer, demonstrating cross-database SQL compatibility through shared dbt models, adapter-specific Jinja macros, and separate deployment targets. The BigQuery implementation was validated against PostgreSQL using automated data tests and full row-level comparison of a historical weather dataset.
+
+**Project status:** Active development. Ingestion, monitoring, staging, intermediate models, dbt tests, and automated CI checks are implemented. Cross-database validation of the weather models in BigQuery Sandbox is completed. The marts layer and BI dashboards are planned.
+
+For implementation details, reproducibility instructions, and validation results, see the [BigQuery Port — Weather Pipeline](bigquery/README.md).
 
 ## Objectives
 
@@ -23,15 +27,20 @@ The project implements an automated, multi-layer ELT pipeline. Airflow loads raw
 
 | Component | Purpose |
 |---|---|
-| Python / Pandas | Data extraction, chunked file processing |
+| Python / Pandas | Data extraction and processing; Python-based cross-database result validation |
 | Apache Airflow 2.10.5 | Orchestration, scheduling, task dependencies |
-| PostgreSQL | Raw, transformed, and monitoring data |
-| dbt Core 1.12.7 (dbt-postgres 1.11.0) | Layered transformations, model management, data tests |
-| Docker Compose | Containerized local environment |
+| PostgreSQL | Primary database for raw, transformed, and monitoring data |
+| Google BigQuery (Sandbox) | Cloud data warehouse for weather model portability and validation |
+| dbt Core 1.12.7 | Layered transformations, model management, data tests, cross-database SQL compatibility |
+| dbt-postgres 1.11.0 / dbt-bigquery 1.12.4 | Database adapters for separate deployment targets |
+| Google Cloud CLI / bq | Cloud authentication, explicit-schema data loading, and query execution |
+| Docker Compose | Containerized local infrastructure |
 | Git | Version control |
 | GitHub Actions | Continuous integration |
 | Flake8 / SQLFluff | Python and SQL linting |
 | pytest | Python unit testing |
+
+The SQLFluff configuration explicitly defines a PostgreSQL target in the Jinja context, allowing shared cross-database macros to be linted without a live database connection. Local Python virtual environments are excluded from Flake8 checks.
 
 ## Data Sources
 
@@ -43,7 +52,7 @@ The project implements an automated, multi-layer ELT pipeline. Airflow loads raw
 
 `era5_land` provides only temperature and humidity.
 
-Timestamps in all sources mark the start of the measured hour in UTC, for example `2026-10-08 15:00:00+00:00`.
+All measurement timestamps represent UTC. Open-Meteo provides hourly weather records, while METAR and air quality observations may have sub-hourly timestamps. The dbt transformation layer aligns these observations to a common hourly grain.
 
 ## Architecture
 
@@ -111,6 +120,33 @@ Alerting on `warn` and `alert` results is not implemented yet.
 
 **Performance optimization.** The first version of the wide table was built in an uncontrolled and redundant way: a data fan-out in the `JOIN` multiplied rows, and the table grew to 8 GB. The build was redesigned: aggregation was moved to the staging layer, and the table is now assembled from a single grid of keys with joins on a unique grain (hour and cluster). The table shrank from 8 GB to about 57 MB (roughly 140x). Uniqueness and row count tests now guard the grain, so the build no longer produces such an inefficient result.
 
+### 5. Cross-Database Portability — BigQuery
+
+The weather transformation layer has been extended to support Google BigQuery alongside PostgreSQL, using a shared dbt codebase.
+
+The implementation includes:
+
+- Separate dbt targets: `dev` for PostgreSQL and `bigquery` for Google BigQuery.
+- Isolated Python environments with database-specific dbt adapters.
+- Dynamic source schema selection based on the active target.
+- Reusable Jinja macros for database-specific SQL expressions, including numeric conversions, timestamp arithmetic, hourly truncation, and wind vector calculations.
+- Conditional configuration of PostgreSQL-specific indexes.
+- Explicit BigQuery schemas for raw weather data.
+
+The following models have been adapted and validated on both platforms:
+
+| Model | Materialization |
+|---|---|
+| `stg_weather_openmeteo` | View |
+| `stg_weather_metar` | View |
+| `int_weather_hourly` | Table |
+
+PostgreSQL remains the primary database. The BigQuery implementation uses a manually exported historical subset of raw weather data and operates within BigQuery Sandbox.
+
+The existing Airflow ingestion and monitoring architecture remains unchanged.
+
+Detailed architecture, setup instructions, and validation results are available in the [BigQuery Port documentation](bigquery/README.md).
+
 ## Data Quality and Testing
 
 Data quality is checked at two levels: dbt tests on the transformed layers and raw-layer checks in Airflow (see Monitoring). Python unit tests complement these checks by validating ingestion logic independently of the database.
@@ -131,8 +167,42 @@ Custom generic tests are defined in `climate_data_dbt/tests/generic/` and do not
 To run the tests:
 
 ```bash
-dbt test
+dbt test --target dev
 ```
+
+### Cross-Database Validation — PostgreSQL and BigQuery
+
+The portability of the weather transformation layer was validated using a historical dataset covering October 2026 (UTC).
+
+A total of 3,763 raw weather records were transferred from PostgreSQL to BigQuery using explicit schemas. Row counts, composite key uniqueness, timestamp coverage, NULL counts, and selected aggregates were verified across both platforms.
+
+After adapting the shared dbt models, builds were executed independently in both environments:
+
+| Metric | PostgreSQL | BigQuery |
+|---|---:|---:|
+| Validation scope | Full project | Weather subset |
+| Table models | 13 | 1 |
+| View models | 2 | 2 |
+| Passed data tests | 133 | 32 |
+| Failed data tests | 0 | 0 |
+| Total successful build nodes | 148 | 35 |
+
+The output of `int_weather_hourly` was then compared at the individual field level using a custom Python validation script.
+
+| Comparison metric | Result |
+|---|---:|
+| Hourly records | 744 |
+| Columns | 32 |
+| Compared values | 23,808 |
+| Matching values | 23,808 |
+| Different values | 0 |
+| Different rows | 0 |
+
+**Result:** 100% of the compared values matched after data type normalization, without applying a numeric tolerance.
+
+The validation confirms equivalent transformation results for the tested dataset and successful regression testing of the full PostgreSQL project.
+
+The comparison methodology, reproducibility instructions, and known limitations are documented in the [BigQuery Port — Weather Pipeline](bigquery/README.md).
 
 ### Python Unit Tests
 
@@ -165,10 +235,11 @@ CI currently validates code, configuration, and selected ingestion logic. It doe
 ## Additional Documentation
 
 - [Findings from weather data](docs/weather_data_findings.md): comparison of weather models with airport observations and notes on METAR data quality.
+- [BigQuery Port — Weather Pipeline](bigquery/README.md): cross-database SQL compatibility, environment setup, raw data migration, reproducibility instructions, validation results, and known limitations.
 
 ## Project Structure
 
-```
+```text
 .
 ├── .github/workflows/python-app.yml  # CI workflow
 ├── .flake8                           # Python lint configuration
@@ -178,7 +249,11 @@ CI currently validates code, configuration, and selected ingestion logic. It doe
 │   └── almaty_weather_openmeteo_sync.py
 ├── climate_data_dbt/
 │   ├── .sqlfluff                     # SQL lint configuration
-│   ├── macros/stg_air_quality_hourly.sql
+│   ├── dbt_project.yml
+│   ├── profiles.yml.example          # PostgreSQL and BigQuery targets
+│   ├── macros/
+│   │   ├── stg_air_quality_hourly.sql
+│   │   └── weather_cross_database.sql
 │   ├── models/
 │   │   ├── sources.yml
 │   │   ├── staging/air_quality/      # 9 pollutant models
@@ -187,26 +262,36 @@ CI currently validates code, configuration, and selected ingestion logic. It doe
 │   └── tests/
 │       ├── generic/generic_tests.sql # custom generic tests
 │       └── *.sql                     # singular tests
+├── bigquery/
+│   ├── schemas/                      # explicit BigQuery table schemas
+│   ├── extraction/                   # PostgreSQL raw data export scripts
+│   ├── validation/                   # result export and comparison scripts
+│   └── README.md                     # BigQuery portability documentation
 ├── tests/
 │   └── test_weather_metar.py         # Python unit tests
-├── docs/                             # weather data findings, Airflow configuration screenshot, draft architecture files (not yet updated)
-├── superset/                         # Superset configuration for the local environment
+├── docs/                             # supplementary project documentation
+├── superset/                         # Superset configuration
 ├── docker-compose.yaml
 ├── .env.example
 ├── environment.yml
 ├── requirements-test.txt             # isolated Airflow test dependencies
-└── requirements.txt
+├── requirements-bigquery.txt         # isolated BigQuery dbt dependencies
+└── requirements.txt                  # primary project dependencies
 ```
+
+Local environment files, database credentials, virtual environments, exported datasets, and database backups are excluded from version control.
 
 ## How to Run
 
 ### 1. Configure and start the environment
 
-Copy `.env.example` to `.env` and fill in the secrets and connection settings required by Airflow and PostgreSQL (including the Airflow Fernet key and secret key). Ports are bound to `127.0.0.1`.
+Copy `.env.example` to `.env` and fill in the secrets and connection settings required by Airflow and PostgreSQL, including the Airflow Fernet key and secret key.
+
+Most published service ports are bound to `127.0.0.1`. Review the Docker Compose configuration before running the stack on a publicly accessible host.
 
 ```bash
-docker-compose up -d
-docker-compose ps
+docker compose up -d
+docker compose ps
 ```
 
 ### 2. Load data
@@ -217,18 +302,71 @@ In the Airflow web UI, unpause and trigger the `_init` DAGs once for the histori
 - `almaty_weather_openmeteo_init`, `almaty_weather_openmeteo_sync`
 - `almaty_weather_metar_init`, `almaty_weather_metar_sync`
 
-### 3. Run dbt
+### 3. Configure dbt
 
-From the dbt project directory:
+Install the PostgreSQL development dependencies in a local Python environment:
+
+```bash
+python -m pip install -r requirements.txt
+```
+
+Use [`climate_data_dbt/profiles.yml.example`](climate_data_dbt/profiles.yml.example) as a template for your local dbt profile.
+Configure the local dbt profile in `~/.dbt/profiles.yml`. If a profile already exists, merge the required settings instead of overwriting unrelated project configurations.
+
+The template defines two targets:
+
+| Target | Platform | Scope |
+|---|---|---|
+| `dev` (default) | PostgreSQL | Full project |
+| `bigquery` | Google BigQuery | Validated weather models |
+
+Configure the PostgreSQL connection parameters to match the database populated by the ingestion pipeline.
+
+If using the containerized PostgreSQL instance, adjust the host, published port, database name, and credentials to match the Docker Compose configuration.
+
+The profile template expects the PostgreSQL password in the `DBT_POSTGRES_PASSWORD` environment variable.
+
+The BigQuery target uses Application Default Credentials and the `BIGQUERY_PROJECT_ID` environment variable.
+
+Both profile targets have been validated using `dbt debug`.
+
+### 4. Run dbt — PostgreSQL
+
+From the `climate_data_dbt/` directory, verify the connection:
+
+```bash
+dbt debug --target dev
+```
+
+Build models and execute data tests:
 
 ```bash
 dbt clean
-dbt build                               # all models and tests
-dbt build --select staging.air_quality+ # air quality staging and downstream models
-dbt build --select staging.weather+     # weather staging and downstream models
+dbt build --target dev
 ```
 
-Make sure the dbt profile points to the project's PostgreSQL database.
+To build selected models and their downstream dependencies:
+
+```bash
+dbt build --target dev --select staging.air_quality+
+dbt build --target dev --select staging.weather+
+```
+
+### 5. Run dbt — BigQuery
+
+The BigQuery implementation requires a separate Python environment with dependencies defined in `requirements-bigquery.txt`, Google Cloud authentication, and the historical raw weather subset loaded into BigQuery.
+
+After completing the environment setup and data loading, run the selected weather models from the dbt project directory:
+
+```bash
+dbt build --target bigquery \
+    --select stg_weather_openmeteo stg_weather_metar int_weather_hourly \
+    --indirect-selection cautious
+```
+
+Only the selected weather models are supported by the current BigQuery implementation.
+
+For complete setup, data loading, PowerShell commands, and cross-database validation instructions, see the [BigQuery Port documentation](bigquery/README.md).
 
 ## Roadmap
 
@@ -291,7 +429,20 @@ The source observations are parsed, validated, cleaned and transformed for integ
 
 ## Known Limitations
 
+### Data Usage
+
 - Air quality data are subject to non-commercial use restrictions under CC BY-NC 4.0 and applicable upstream source terms.
 - The free Open-Meteo API is used for non-commercial purposes.
 - Individual upstream data provider terms have not been independently verified.
 - Public redistribution of combined datasets requires a review of applicable source data usage terms.
+
+### BigQuery Implementation
+
+- The BigQuery implementation is a proof of concept for cross-database portability, not a production cloud data pipeline.
+- Only three weather models have been adapted and validated on BigQuery.
+- Raw data are transferred manually through CSV files. Automated cloud ingestion and Airflow integration with BigQuery are not implemented.
+- BigQuery Sandbox imposes storage, query, feature, and data expiration restrictions.
+- Exact cross-database result equality has been verified for the selected historical dataset, not for all possible source values.
+- BigQuery execution and cross-database validation are not currently integrated into GitHub Actions.
+
+Further technical limitations are described in the [BigQuery Port documentation](bigquery/README.md).
