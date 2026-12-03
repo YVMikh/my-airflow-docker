@@ -19,25 +19,51 @@ with source as (
 select
     station,
     cast(valid as timestamp) as observed_at,
-
-    cast(case when tmpf between -58 and 122 then (tmpf - 32) / 1.8 end as numeric(7, 2)) as temperature_c,
-    cast(case when dwpf between -70 and 100 then (dwpf - 32) / 1.8 end as numeric(7, 2)) as dewpoint_c,
-    cast(case when relh between 0 and 100 then relh end as numeric(6, 2)) as relative_humidity_percent,
-    cast(case when drct between 0 and 360 then drct end as numeric(6, 2)) as wind_direction_deg,
-    cast(case when sknt between 0 and 120 then sknt * 0.514444 end as numeric(6, 2)) as wind_speed_ms,
-    cast(case when gust between 0 and 150 then gust * 0.514444 end as numeric(6, 2)) as wind_gust_ms,
-    cast(case when alti between 25 and 32 then alti * 33.8639 end as numeric(7, 2)) as pressure_qnh_hpa,
-    cast(case when mslp between 900 and 1100 then mslp end as numeric(7, 2)) as pressure_msl_hpa,
-    cast(case when vsby between 0 and 100 then vsby * 1.609344 end as numeric(7, 2)) as visibility_km,
+    {{ weather_numeric(
+        'case when tmpf between -58 and 122 then (tmpf - 32) / 1.8 end',
+        7, 2
+    ) }} as temperature_c,
+    {{ weather_numeric(
+        'case when dwpf between -70 and 100 then (dwpf - 32) / 1.8 end',
+        7, 2
+    ) }} as dewpoint_c,
+    {{ weather_numeric(
+        'case when relh between 0 and 100 then relh end',
+        6, 2
+    ) }} as relative_humidity_percent,
+    {{ weather_numeric(
+        'case when drct between 0 and 360 then drct end',
+        6, 2
+    ) }} as wind_direction_deg,
+    {{ weather_numeric(
+        'case when sknt between 0 and 120 then sknt * 0.514444 end',
+        6, 2
+    ) }} as wind_speed_ms,
+    {{ weather_numeric(
+        'case when gust between 0 and 150 then gust * 0.514444 end',
+        6, 2
+    ) }} as wind_gust_ms,
+    {{ weather_numeric(
+        'case when alti between 25 and 32 then alti * 33.8639 end',
+        7, 2
+    ) }} as pressure_qnh_hpa,
+    {{ weather_numeric(
+        'case when mslp between 900 and 1100 then mslp end',
+        7, 2
+    ) }} as pressure_msl_hpa,
+    {{ weather_numeric(
+        'case when vsby between 0 and 100 then vsby * 1.609344 end',
+        7, 2
+    ) }} as visibility_km,
 
     skyc1 as sky_cover_1,
     skyc2 as sky_cover_2,
     skyc3 as sky_cover_3,
     skyc4 as sky_cover_4,
-    cast(skyl1 * 0.3048 as numeric(8, 1)) as cloud_base_1_m,
-    cast(skyl2 * 0.3048 as numeric(8, 1)) as cloud_base_2_m,
-    cast(skyl3 * 0.3048 as numeric(8, 1)) as cloud_base_3_m,
-    cast(skyl4 * 0.3048 as numeric(8, 1)) as cloud_base_4_m,
+    {{ weather_numeric('skyl1 * 0.3048', 8, 1) }} as cloud_base_1_m,
+    {{ weather_numeric('skyl2 * 0.3048', 8, 1) }} as cloud_base_2_m,
+    {{ weather_numeric('skyl3 * 0.3048', 8, 1) }} as cloud_base_3_m,
+    {{ weather_numeric('skyl4 * 0.3048', 8, 1) }} as cloud_base_4_m,
     wxcodes as present_weather,
 
     -- Wind direction is not reported for calm or variable wind: such hours are flagged, not dropped
@@ -57,8 +83,8 @@ select
     ) as has_invalid_value,
 
     metar as metar_report,
-    cast(lat as numeric(8, 4)) as station_lat,
-    cast(lon as numeric(8, 4)) as station_lon,
-    cast(elevation as numeric(7, 1)) as station_elevation_m,
+    {{ weather_numeric('lat', 8, 4) }} as station_lat,
+    {{ weather_numeric('lon', 8, 4) }} as station_lon,
+    {{ weather_numeric('elevation', 7, 1) }} as station_elevation_m,
     loaded_at
 from source

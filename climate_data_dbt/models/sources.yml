@@ -3,15 +3,17 @@ version: 2
 sources:
   - name: eco_raw_data
     description: >
-      Raw tables loaded by Airflow into the public schema. Rows are loaded as delivered by
-      the sources; invalid values are kept here and handled in the staging layer.
-    schema: public
+      Raw source tables stored in the public schema in PostgreSQL or the raw dataset in BigQuery.
+      PostgreSQL tables are loaded by Airflow; BigQuery currently contains a manually imported historical weather subset.
+      Rows are loaded as delivered by the sources; invalid values are kept here and handled in the staging layer.
+    schema: "{{ 'raw' if target.type == 'bigquery' else 'public' }}"
     # Time of the last insert or change of a row, set by the Airflow loaders. It advances only when
     # a load brings new or corrected rows, so a stalled source becomes visible as stale data.
-    loaded_at_field: loaded_at
-    freshness:
-      warn_after: {count: 48, period: hour}
-      error_after: {count: 120, period: hour}
+    config:
+      loaded_at_field: loaded_at
+      freshness:
+        warn_after: {count: 48, period: hour}
+        error_after: {count: 120, period: hour}
 
     tables:
       # --- Air quality: one table per pollutant, key (datetime_utc, station_id) ---
@@ -33,7 +35,8 @@ sources:
         description: "TSP hourly readings per station (ug/m3)."
       - name: almaty_h2s_history
         description: "H2S readings per station (ug/m3). Closed archive: the source no longer updates."
-        freshness: null  # closed archive, freshness is not checked
+        config:
+          freshness: null  # closed archive, freshness is not checked
 
       # --- Weather ---
       - name: almaty_weather_openmeteo_hourly
@@ -51,4 +54,5 @@ sources:
       # --- Deprecated: replaced by the two weather tables above; remove together with stg_almaty_weather ---
       - name: almaty_hourly_weather
         description: "Deprecated weather table from the first loader (no loaded_at column)."
-        freshness: null
+        config:
+          freshness: null

@@ -1,0 +1,17 @@
+version: 2
+
+models:
+  - name: int_weather_hourly
+    description: >
+      Continuous hourly weather series based on the primary
+      Open-Meteo model, with aligned hourly flux variables
+      and matched METAR observations from UAAA station.
+      All timestamps represent UTC.
+
+    columns:
+      - name: measured_at
+        description: Unique UTC timestamp of the hourly weather record.
+        data_tests:
+          - not_null
+          - unique
+          - not_in_future
