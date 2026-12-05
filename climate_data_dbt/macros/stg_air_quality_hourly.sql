@@ -15,7 +15,7 @@ with source as (
     select * from {{ source('eco_raw_data', source_table) }}
 )
 select
-    date_trunc('hour', cast(datetime_utc as timestamp)) as measured_at,
+    date_trunc('hour', datetime_utc at time zone 'UTC') as measured_at,
     cast(cluster_id as varchar) as cluster_id,
     cast(max(cluster_name) as varchar) as cluster_name,
     cast(max(value_ugm3) as numeric(10,4)) as {{ prefix }}_max,
