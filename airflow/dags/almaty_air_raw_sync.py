@@ -59,7 +59,7 @@ METRICS_CONFIG = {
 KEY_COLUMNS = ["datetime_utc", "station_id"]
 
 COLUMN_TYPES = {
-    "datetime_utc": "TIMESTAMP WITHOUT TIME ZONE",
+    "datetime_utc": "TIMESTAMP WITH TIME ZONE",
     "station_id": "VARCHAR",
     "station_name": "VARCHAR",
     "source": "VARCHAR",
@@ -76,7 +76,7 @@ DATA_COLUMNS = list(COLUMN_TYPES)
 NUMERIC_COLUMNS = ["lat", "lon", "value_ugm3"]
 NON_KEY_COLUMNS = [c for c in DATA_COLUMNS if c not in KEY_COLUMNS]
 PG_TYPE_NAMES = {
-    "TIMESTAMP WITHOUT TIME ZONE": "timestamp without time zone",
+    "TIMESTAMP WITH TIME ZONE": "timestamp with time zone",
     "VARCHAR": "character varying",
     "NUMERIC": "numeric",
 }
@@ -138,7 +138,15 @@ default_args = {
 
 
 def _connect():
-    return PostgresHook(postgres_conn_id=POSTGRES_CONN_ID).get_conn()
+    conn = PostgresHook(postgres_conn_id=POSTGRES_CONN_ID).get_conn()
+    try:
+        with conn.cursor() as cur:
+            cur.execute("SET TIME ZONE 'UTC'")
+        conn.commit()
+    except Exception:
+        conn.close()
+        raise
+    return conn
 
 
 def _join(parts, sep=", "):
@@ -443,7 +451,7 @@ def _check_raw(metric: str, table: str, run_id: str) -> None:
                 """SELECT COUNT(*),
                           COUNT(*) FILTER (WHERE value_ugm3 IS NULL),
                           COUNT(*) FILTER (WHERE value_ugm3 < 0),
-                          COUNT(*) FILTER (WHERE datetime_utc > (now() AT TIME ZONE 'UTC')),
+                          COUNT(*) FILTER (WHERE datetime_utc > now()),
                           COUNT(*) FILTER (WHERE cluster_id IS NULL)
                    FROM {} WHERE load_run_id = %s"""
             ).format(tbl), (run_id,))
@@ -455,7 +463,7 @@ def _check_raw(metric: str, table: str, run_id: str) -> None:
 
             # 2. Свежесть (считается и когда источник не менялся: именно так ловится "застывший" источник)
             cur.execute(sql.SQL(
-                "SELECT EXTRACT(EPOCH FROM ((now() AT TIME ZONE 'UTC') - MAX(datetime_utc))) / 3600 FROM {}"
+                "SELECT EXTRACT(EPOCH FROM (now() - MAX(datetime_utc))) / 3600 FROM {}"
             ).format(tbl))
             lag = cur.fetchone()[0]
             lag = float(lag) if lag is not None else None
