@@ -208,6 +208,7 @@ services:
     environment:
       <<: *airflow-common-env
       DUMB_INIT_SETSID: "0"
+      AIRFLOW__CELERY__WORKER_CONCURRENCY: '2'
     restart: unless-stopped
     depends_on:
       <<: *airflow-common-depends-on
